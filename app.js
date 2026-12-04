@@ -110,8 +110,6 @@ const state = {
   currentIndex: 0, // 현재 문제 번호(0부터 시작)
 
   mode: "screen", // "screen"(화면 모드) | "voice"(음성 모드)
-  autoAdvance: true, // 자동 진행 여부 (기본값: 켜짐)
-  includeSigns: true, // 표지 문제 포함 여부 (기본값: 포함)
 
   // 실행 상태: "loading" | "error" | "empty" | "idle" | "playing" | "paused" | "complete"
   runState: "loading",
@@ -131,7 +129,6 @@ const state = {
   koreanVoice: null, // 감지된 한국어 음성 객체
   voicesLoaded: false, // 브라우저 음성 목록 로드 여부
 
-  notice: null, // { type: "warn" | "info", text: string } | null
   errorMessage: "",
 };
 
@@ -151,12 +148,7 @@ const dom = {
   modeScreenBtn: document.getElementById("modeScreenBtn"),
   modeVoiceBtn: document.getElementById("modeVoiceBtn"),
 
-  autoAdvanceToggle: document.getElementById("autoAdvanceToggle"),
-  includeSignToggle: document.getElementById("includeSignToggle"),
 
-  noticeBanner: document.getElementById("noticeBanner"),
-  noticeIcon: document.getElementById("noticeIcon"),
-  noticeMessage: document.getElementById("noticeMessage"),
 
   loadingState: document.getElementById("loadingState"),
   errorState: document.getElementById("errorState"),
@@ -245,7 +237,6 @@ async function loadQuestions() {
   stopTimerAndSpeech();
   state.runState = "loading";
   state.errorMessage = "";
-  setNotice(null);
   render();
 
   try {
@@ -306,10 +297,10 @@ function shuffleArray(items) {
 }
 
 /**
- * 현재 [표지 문제 포함] 설정에 따른 기본 문제 목록을 반환합니다.
+ * 출제 대상 문제 목록을 반환합니다.
  */
 function getBaseQuestions() {
-  return state.includeSigns ? state.allQuestions : state.allQuestions.filter((q) => !q.isSign);
+  return state.allQuestions;
 }
 
 /**
@@ -368,17 +359,13 @@ function stopTimerAndSpeech() {
 function startCountdownTimer() {
   clearCountdownTimer();
 
-  if (!state.autoAdvance) {
-    return;
-  }
-
   if (state.remainingSeconds <= 0) {
     handleTimerFinished();
     return;
   }
 
   state.timerId = window.setInterval(() => {
-    if (state.runState !== "playing" || !state.autoAdvance) {
+    if (state.runState !== "playing") {
       clearCountdownTimer();
       return;
     }
@@ -417,10 +404,6 @@ function speakCurrentQuestion() {
   if (!current) return;
 
   if (!state.speechSupported) {
-    setNotice(
-      "warn",
-      "이 브라우저는 음성 읽기(speechSynthesis)를 지원하지 않습니다. [화면 모드]를 이용해 주세요."
-    );
     state.runState = "idle";
     render();
     return;
@@ -456,11 +439,7 @@ function speakCurrentQuestion() {
     }
 
     // 음성 모드에서는 문제를 끝까지 읽은 뒤부터 대기 시간(60초) 계산
-    if (state.autoAdvance) {
-      startCountdownTimer();
-    } else {
-      state.runState = "idle";
-    }
+    startCountdownTimer();
     render();
   };
 
@@ -478,26 +457,8 @@ function speakCurrentQuestion() {
     state.runState = "paused";
     state.pausedDuringSpeech = true;
 
-    if (event.error === "not-allowed") {
-      setNotice(
-        "warn",
-        "모바일 브라우저 정책으로 자동 음성 재생이 제한되었습니다. [재생] 버튼을 눌러 음성을 시작해 주세요."
-      );
-    } else {
-      setNotice(
-        "warn",
-        "음성을 재생할 수 없습니다. 기기 소리 설정을 확인하거나 [화면 모드]를 이용해 주세요."
-      );
-    }
     render();
   };
-
-  if (state.voicesLoaded && !state.koreanVoice) {
-    setNotice(
-      "warn",
-      "기기에 한국어 음성이 감지되지 않았습니다. 소리가 나지 않으면 기기 TTS 설정을 확인하거나 [화면 모드]를 사용해 주세요."
-    );
-  }
 
   window.speechSynthesis.speak(utterance);
   render();
@@ -512,16 +473,6 @@ function startOrResumePractice() {
   if (!current) return;
 
   if (state.mode === "screen") {
-    if (!state.autoAdvance) {
-      setNotice(
-        "info",
-        "자동 진행이 꺼져 있습니다. [이전 문제] / [다음 문제]로 직접 이동하거나 자동 진행을 켜 주세요."
-      );
-      render();
-      return;
-    }
-
-    setNotice(null);
     state.runState = "playing";
     startCountdownTimer();
     render();
@@ -530,10 +481,6 @@ function startOrResumePractice() {
 
   // 음성 모드
   if (!state.speechSupported) {
-    setNotice(
-      "warn",
-      "현재 브라우저는 음성 모드를 지원하지 않습니다. 상단에서 [화면 모드]로 전환해 주세요."
-    );
     render();
     return;
   }
@@ -542,7 +489,6 @@ function startOrResumePractice() {
   const shouldRestartSpeech =
     state.runState === "idle" || (wasPaused && state.pausedDuringSpeech);
 
-  setNotice(null);
   state.runState = "playing";
 
   if (shouldRestartSpeech) {
@@ -551,17 +497,12 @@ function startOrResumePractice() {
     speakCurrentQuestion();
   } else if (wasPaused) {
     // 읽기가 끝난 뒤 카운트다운 중에 일시 정지했던 경우: 남은 시간 이어가기
-    if (state.autoAdvance) {
-      startCountdownTimer();
-    } else {
-      state.runState = "idle";
-    }
+    startCountdownTimer();
     render();
   }
 }
 
-function pausePractice(options = {}) {
-  const { fromBackground = false } = options;
+function pausePractice() {
   if (state.runState !== "playing") return;
 
   const wasSpeakingNow = state.isSpeaking;
@@ -569,27 +510,6 @@ function pausePractice(options = {}) {
 
   state.runState = "paused";
   state.pausedDuringSpeech = wasSpeakingNow;
-
-  if (fromBackground) {
-    const resumeGuide = wasSpeakingNow
-      ? "돌아오신 뒤 [재생]을 누르면 현재 문제를 처음부터 다시 읽습니다."
-      : "돌아오신 뒤 [재생]을 누르면 남은 시간을 이어서 진행합니다.";
-    setNotice(
-      "warn",
-      `화면이 꺼지거나 다른 앱으로 이동하여 연습을 일시 정지했습니다. ${resumeGuide}`
-    );
-  } else if (wasSpeakingNow) {
-    // 모바일 브라우저에서 speechSynthesis 중간 재개가 불안정하므로 처음부터 다시 읽는 대체 동작 안내
-    setNotice(
-      "info",
-      "모바일 브라우저 호환을 위해 읽기 중 일시 정지 후 [재생] 시 현재 문제를 처음부터 다시 읽습니다."
-    );
-  } else {
-    setNotice(
-      "info",
-      `일시 정지되었습니다. [재생]을 누르면 남은 ${state.remainingSeconds}초부터 이어집니다.`
-    );
-  }
 
   render();
 }
@@ -601,7 +521,6 @@ function replayVoiceQuestion() {
   state.remainingSeconds = WAIT_SECONDS;
   state.pausedDuringSpeech = false;
   state.runState = "playing";
-  setNotice(null);
   speakCurrentQuestion();
 }
 
@@ -616,7 +535,6 @@ function goToPreviousQuestion() {
   state.pausedDuringSpeech = false;
   state.isAnswerVisible = false;
   state.isQuestionTextVisible = false;
-  setNotice(null);
 
   if (wasPlaying) {
     beginCurrentQuestionAfterNavigation();
@@ -640,7 +558,6 @@ function advanceToNextQuestion(options = {}) {
     state.pausedDuringSpeech = false;
     state.isAnswerVisible = false;
     state.isQuestionTextVisible = false;
-    setNotice(null);
     render();
     return;
   }
@@ -650,7 +567,6 @@ function advanceToNextQuestion(options = {}) {
   state.pausedDuringSpeech = false;
   state.isAnswerVisible = false;
   state.isQuestionTextVisible = false;
-  setNotice(null);
 
   if (wasPlaying) {
     beginCurrentQuestionAfterNavigation();
@@ -662,22 +578,14 @@ function advanceToNextQuestion(options = {}) {
 
 function beginCurrentQuestionAfterNavigation() {
   if (state.mode === "screen") {
-    if (state.autoAdvance) {
-      state.runState = "playing";
-      startCountdownTimer();
-    } else {
-      state.runState = "idle";
-    }
+    state.runState = "playing";
+    startCountdownTimer();
     render();
     return;
   }
 
   if (!state.speechSupported) {
     state.runState = "idle";
-    setNotice(
-      "warn",
-      "현재 브라우저는 음성 모드를 지원하지 않습니다. [화면 모드]를 이용해 주세요."
-    );
     render();
     return;
   }
@@ -699,25 +607,7 @@ function switchMode(nextMode) {
     state.runState = "idle";
   }
 
-  if (nextMode === "voice" && !state.speechSupported) {
-    setNotice(
-      "warn",
-      "이 브라우저는 음성 읽기(speechSynthesis)를 지원하지 않습니다. [화면 모드]를 사용해 주세요."
-    );
-  } else if (nextMode === "voice" && state.voicesLoaded && !state.koreanVoice) {
-    setNotice(
-      "warn",
-      "기기에 한국어 음성이 감지되지 않았습니다. 소리가 나지 않으면 [화면 모드]를 이용해 주세요."
-    );
-  } else {
-    setNotice(null);
-  }
-
   render();
-}
-
-function setNotice(type, text) {
-  state.notice = type && text ? { type, text } : null;
 }
 
 /* ==========================================================================
@@ -726,7 +616,6 @@ function setNotice(type, text) {
 
 function bindEvents() {
   dom.resetBtn.addEventListener("click", () => {
-    setNotice(null);
     buildDeckAndResetSession();
   });
 
@@ -736,31 +625,6 @@ function bindEvents() {
 
   dom.modeScreenBtn.addEventListener("click", () => switchMode("screen"));
   dom.modeVoiceBtn.addEventListener("click", () => switchMode("voice"));
-
-  dom.autoAdvanceToggle.addEventListener("change", (event) => {
-    state.autoAdvance = event.target.checked;
-    if (!state.autoAdvance) {
-      clearCountdownTimer();
-      state.remainingSeconds = WAIT_SECONDS;
-      if ((state.runState === "playing" && !state.isSpeaking) || state.runState === "paused") {
-        state.runState = "idle";
-        state.pausedDuringSpeech = false;
-      }
-      setNotice("info", "자동 진행이 꺼졌습니다. [다음 문제] 버튼으로 직접 이동할 수 있습니다.");
-    } else {
-      setNotice(null);
-      if (state.runState === "playing" && state.mode === "screen") {
-        startCountdownTimer();
-      }
-    }
-    render();
-  });
-
-  dom.includeSignToggle.addEventListener("change", (event) => {
-    state.includeSigns = event.target.checked;
-    setNotice(null);
-    buildDeckAndResetSession();
-  });
 
   dom.toggleQuestionTextBtn.addEventListener("click", () => {
     state.isQuestionTextVisible = !state.isQuestionTextVisible;
@@ -786,27 +650,26 @@ function bindEvents() {
 
   dom.playPauseBtn.addEventListener("click", () => {
     if (state.runState === "playing") {
-      pausePractice({ fromBackground: false });
+      pausePractice();
     } else if (state.runState === "idle" || state.runState === "paused") {
       startOrResumePractice();
     }
   });
 
   dom.reshuffleBtn.addEventListener("click", () => {
-    setNotice(null);
     buildDeckAndResetSession();
   });
 
   // 모바일 화면 꺼짐 또는 다른 앱 이동 시 일시 정지 (복귀 후 사용자가 직접 재생)
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && state.runState === "playing") {
-      pausePractice({ fromBackground: true });
+      pausePractice();
     }
   });
 
   window.addEventListener("pagehide", () => {
     if (state.runState === "playing") {
-      pausePractice({ fromBackground: true });
+      pausePractice();
     }
   });
 
@@ -835,7 +698,6 @@ function bindEvents() {
 
 function render() {
   renderHeaderAndSettings();
-  renderNotice();
   renderStage();
   renderBottomControls();
 }
@@ -859,16 +721,11 @@ function renderTimerAndStatus() {
     dom.statusText.textContent = state.runState === "loading" ? "불러오는 중" : "대기 중";
   }
 
-  if (!state.autoAdvance) {
-    dom.timerText.textContent = "수동";
-    dom.timerBadge.classList.remove("is-urgent");
-  } else {
-    dom.timerText.textContent = `${state.remainingSeconds}초`;
-    dom.timerBadge.classList.toggle(
-      "is-urgent",
-      state.runState === "playing" && !state.isSpeaking && state.remainingSeconds <= 10
-    );
-  }
+  dom.timerText.textContent = `${state.remainingSeconds}초`;
+  dom.timerBadge.classList.toggle(
+    "is-urgent",
+    state.runState === "playing" && !state.isSpeaking && state.remainingSeconds <= 10
+  );
 }
 
 function renderHeaderAndSettings() {
@@ -894,20 +751,7 @@ function renderHeaderAndSettings() {
   dom.modeVoiceBtn.classList.toggle("is-active", !isScreen);
   dom.modeVoiceBtn.setAttribute("aria-pressed", String(!isScreen));
 
-  dom.autoAdvanceToggle.checked = state.autoAdvance;
-  dom.includeSignToggle.checked = state.includeSigns;
   dom.resetBtn.disabled = state.runState === "loading" || state.runState === "error";
-}
-
-function renderNotice() {
-  if (!state.notice) {
-    dom.noticeBanner.hidden = true;
-    return;
-  }
-  dom.noticeBanner.hidden = false;
-  dom.noticeBanner.classList.toggle("is-info", state.notice.type === "info");
-  dom.noticeIcon.textContent = state.notice.type === "info" ? "ℹ️" : "⚠️";
-  dom.noticeMessage.textContent = state.notice.text;
 }
 
 function renderStage() {
@@ -1051,8 +895,7 @@ function renderBottomControls() {
     dom.playPauseBtn.disabled = false;
   } else {
     dom.playPauseIcon.textContent = "▶";
-    dom.playPauseLabel.textContent =
-      state.mode === "screen" && !state.autoAdvance ? "수동 진행 중" : "연습 시작";
-    dom.playPauseBtn.disabled = state.mode === "screen" && !state.autoAdvance;
+    dom.playPauseLabel.textContent = "연습 시작";
+    dom.playPauseBtn.disabled = false;
   }
 }
