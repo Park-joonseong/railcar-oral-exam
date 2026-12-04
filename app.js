@@ -8,7 +8,7 @@
 
 const QUESTIONS_URL = "./questions.json";
 const WAIT_SECONDS = 60; // 자동 진행 답변 대기 시간(초) 고정
-const SPEECH_RATE = 1.0; // 음성 읽기 속도 1.2배 고정
+const SPEECH_RATE = 1.0; // 음성 읽기 속도 1.0배 고정
 
 /**
  * 표지 문제 데이터
